@@ -25,6 +25,11 @@ const {
   getMaterialPendingCases,
   submitMaterialReport,
   getMaterialReports,
+  getExecutionCases,
+  saveExecutionReport,
+  saveAgreement,
+  getAgreementPdf,
+  reviewAgreement,
 } = require('../controllers/caseController');
 const { verifyToken, checkRole } = require('../middleware/authMiddleware');
 const upload = require('../middleware/upload');
@@ -40,10 +45,17 @@ router.get('/all', verifyToken, checkRole('admin'), getAllCasesForAdmin);
 router.get('/crm-users', verifyToken, checkRole('admin'), getCrmUsers);
 router.get('/technical-users', verifyToken, checkRole('sto'), getTechnicalUsers);
 router.get('/accounts-pending', verifyToken, checkRole('accountant'), getAccountsPendingCases);
-router.get('/material-pending', verifyToken, checkRole('operation'), getMaterialPendingCases);
+router.get('/material-pending', verifyToken, checkRole('operation', 'procurement'), getMaterialPendingCases);
 router.get('/material-reports', verifyToken, checkRole('procurement', 'site_supervisor'), getMaterialReports);
-router.put('/:id/material-report', verifyToken, checkRole('operation'), upload.array('files', 5), submitMaterialReport);
+router.put('/:id/material-report', verifyToken, checkRole('operation', 'procurement'), upload.array('files', 5), submitMaterialReport);
 router.put('/:id/upload-invoice', verifyToken, checkRole('accountant'), upload.single('invoiceFile'), uploadInvoice);
+router.get('/execution-cases', verifyToken, checkRole('operation'), getExecutionCases);
+router.put('/:id/execution-report', verifyToken, checkRole('operation'), saveExecutionReport);
+
+// Agreement is available only after the Accounts invoice and submitted Execution Report exist.
+router.put('/:id/agreement', verifyToken, checkRole('operation'), saveAgreement);
+router.get('/:id/agreement/pdf', verifyToken, checkRole('operation', 'admin', 'procurement', 'site_supervisor'), getAgreementPdf);
+router.put('/:id/agreement/review', verifyToken, checkRole('admin'), reviewAgreement);
 router.get('/:id', verifyToken, getCaseById);
 router.put(
   '/:id/technical-review',
@@ -67,7 +79,6 @@ router.put('/:id/complete', verifyToken, checkRole('admin'), markCaseCompleted);
 router.put('/:id/edit-my-data', verifyToken, updateMyStageData);
 router.put('/:id/mark-viewed', verifyToken, markCaseViewed);
 router.put('/:id/crm-complete', verifyToken, checkRole('crm'), crmSubmitCompletion);
-router.get('/accounts-pending', verifyToken, checkRole('accountant'), getAccountsPendingCases);
 router.post('/:id/upload-invoice', verifyToken, checkRole('accountant'), upload.single('invoiceFile'), uploadInvoice);
 router.put('/:id/reassign-technical', verifyToken, checkRole('sto'), reassignTechnical);
 module.exports = router;

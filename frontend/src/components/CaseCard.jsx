@@ -12,7 +12,8 @@ const statusLabels = {
   rejected: 'Rejected',
   accounts_pending: 'Accounts Pending',
   invoiced: 'Invoiced',
-  material_submitted: 'Material Report Submitted',
+  material_submitted: 'Execution Report Shared',
+  material_report_done: 'Material Report Done',
 
 };
 
@@ -27,6 +28,7 @@ const statusColors = {
   accounts_pending: { bg: '#e0f2fe', text: '#0369a1' },
   invoiced: { bg: '#ede9fe', text: '#6d28d9' },
   material_submitted: { bg: '#fef3c7', text: '#b45309' },
+  material_report_done: { bg: '#dcfce7', text: '#15803d' },
 };
 
 const CaseCard = ({ c, onClick, index = 0 }) => {

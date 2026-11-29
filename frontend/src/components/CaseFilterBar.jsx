@@ -11,7 +11,8 @@ const statusOptions = [
   { value: 'rejected', label: 'Rejected' },
   { value: 'accounts_pending', label: 'Accounts Pending' },
   { value: 'invoiced', label: 'Invoiced' },
-  { value: 'material_submitted', label: 'Material Report Done' },
+  { value: 'material_submitted', label: 'Execution Report Shared' },
+  { value: 'material_report_done', label: 'Material Report Done' },
 ];
 
 const inputStyle = { background: 'var(--code-bg)', border: '1px solid var(--border)', color: 'var(--text-h)' };

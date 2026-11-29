@@ -2,7 +2,10 @@ const User = require('../models/user');
 const Case = require('../models/case');
 const Lead = require('../models/lead');
 const logActivity = require('../utils/logActivity');
-const mailEvents = require('../utils/mailEvents')
+const mailEvents = require('../utils/mailEvents');
+const cloudinary = require('../config/cloudinary');
+const { generateAgreementPdf } = require('../utils/agreementPdf');
+const { isDeepStrictEqual } = require('util');
 
 const createCase = async (req, res) => {
   try {
@@ -233,12 +236,22 @@ const submitOperationReview = async (req, res) => {
 // GET /api/cases/admin-pending
 const getAdminPendingCases = async (req, res) => {
   try {
-    const cases = await Case.find({ status: 'admin_pending' })
+    const cases = await Case.find({
+      $or: [
+        { status: 'admin_pending' },
+        {
+          'agreement.submittedAt': { $ne: null },
+          'agreement.approval.approved': null,
+        },
+      ],
+    })
       .populate('stoForm.submittedBy', 'name email')
       .populate('technicalForm.reviewedBy', 'name email')
       .populate('operationForm.preparedBy', 'name email')
+      .populate('agreement.preparedBy', 'name email')
+      .populate('agreement.approval.approvedBy', 'name email')
       .populate('assignedTechnical', 'name email')
-      .sort({ createdAt: -1 });
+      .sort({ updatedAt: -1 });
 
     res.json(cases);
   } catch (error) {
@@ -258,6 +271,8 @@ const getAllCasesForAdmin = async (req, res) => {
       .populate('activityLog.by', 'name')
       .populate('crmCompletion.submittedBy', 'name')
       .populate('accountsInvoice.uploadedBy', 'name')
+      .populate('agreement.preparedBy', 'name email')
+      .populate('agreement.approval.approvedBy', 'name email')
       .sort({ createdAt: -1 });
 
     res.json(cases);
@@ -325,7 +340,7 @@ const adminApproveAndAssign = async (req, res) => {
 const getCrmAssignedCases = async (req, res) => {
   try {
     const cases = await Case.find({
-    status: { $in: ['crm_assigned', 'accounts_pending', 'invoiced', 'material_submitted', 'completed'] },
+    status: { $in: ['crm_assigned', 'accounts_pending', 'invoiced', 'material_submitted', 'completed', 'material_report_done'] },
       'crmAssignment.assignedTo': req.user._id,
     })
       .populate('stoForm.submittedBy', 'name email')
@@ -375,10 +390,9 @@ const markCaseCompleted = async (req, res) => {
     const singleCase = await Case.findById(req.params.id);
     if (!singleCase) return res.status(404).json({ message: 'Case not found' });
 
-    if (singleCase.status !== 'material_submitted') {
-      return res.status(400).json({ message: 'Final material report has not been submitted yet' });
-    }
-
+    if (singleCase.status !== 'material_report_done') {
+    return res.status(400).json({ message: 'Material report has not been submitted yet' });
+   }
     singleCase.completedAt = new Date();
     logActivity(singleCase, req.user, 'completed', 'Admin marked case as completed');
     singleCase.status = 'completed';
@@ -619,12 +633,13 @@ const reassignTechnical = async (req, res) => {
     res.status(500).json({ message: error.message });
   }
 };
-// GET /api/cases/material-pending  (Operation: invoice ho chuke cases)
+// GET /api/cases/material-pending  (Procurement: execution report mil chuki cases)
 const getMaterialPendingCases = async (req, res) => {
   try {
-    const cases = await Case.find({ status: 'invoiced' })
+    const cases = await Case.find({ status: 'material_submitted' })
       .populate('leadId', 'leadId customerName phone email location notes')
-      .sort({ 'accountsInvoice.uploadedAt': -1 });
+      .populate('executionReport.preparedBy', 'name')
+      .sort({ 'executionReport.submittedAt': -1 });
     res.json(cases);
   } catch (error) {
     console.error('getMaterialPendingCases error:', error.message);
@@ -632,7 +647,7 @@ const getMaterialPendingCases = async (req, res) => {
   }
 };
 
-// PUT /api/cases/:id/material-report  (Operation final material report submit)
+// PUT /api/cases/:id/material-report  (Procurement material report submit)
 const submitMaterialReport = async (req, res) => {
   try {
     const { data } = req.body;
@@ -640,7 +655,7 @@ const submitMaterialReport = async (req, res) => {
 
     const singleCase = await Case.findById(req.params.id);
     if (!singleCase) return res.status(404).json({ message: 'Case not found' });
-    if (singleCase.status !== 'invoiced') {
+    if (singleCase.status !== 'material_submitted') {
       return res.status(400).json({ message: 'Material report is not pending for this case' });
     }
 
@@ -652,10 +667,11 @@ const submitMaterialReport = async (req, res) => {
       preparedBy: req.user._id,
       submittedAt: new Date(),
     };
-    singleCase.status = 'material_submitted';
-    logActivity(singleCase, req.user, 'material_submitted', 'Operation submitted final material report');
+    singleCase.status = 'material_report_done';
+    logActivity(singleCase, req.user, 'material_report_submitted', 'Procurement submitted the material report');
     await singleCase.save();
-    mailEvents.materialSubmitted({ c: singleCase });
+
+    mailEvents.materialReportDone({ c: singleCase });
     res.json(singleCase);
   } catch (error) {
     console.error('submitMaterialReport error:', error.message);
@@ -666,11 +682,17 @@ const submitMaterialReport = async (req, res) => {
 // GET /api/cases/material-reports  (Procurement + Site Supervisor)
 const getMaterialReports = async (req, res) => {
   try {
-    const cases = await Case.find({ 'materialReport.submittedAt': { $ne: null } })
+    const cases = await Case.find({
+      $or: [
+        { 'executionReport.submittedAt': { $ne: null } },
+        { 'materialReport.submittedAt': { $ne: null } },
+      ],
+    })
       .populate('leadId', 'leadId customerName phone email location notes')
+      .populate('executionReport.preparedBy', 'name')
       .populate('materialReport.preparedBy', 'name')
       .populate('activityLog.by', 'name')
-      .sort({ 'materialReport.submittedAt': -1 });
+      .sort({ updatedAt: -1 });
     res.json(cases);
   } catch (error) {
     console.error('getMaterialReports error:', error.message);
@@ -684,6 +706,229 @@ const leadPopulate = {
     { path: 'assignmentHistory.sto', select: 'name' },
     { path: 'editHistory.by', select: 'name' },
   ],
+};
+// GET /api/cases/execution-cases  (Operation: invoice ho chuke cases)
+const getExecutionCases = async (req, res) => {
+  try {
+    const cases = await Case.find({ status: { $in: ['invoiced', 'material_submitted'] } })
+      .populate('leadId', 'leadId customerName phone email location')
+      .populate('stoForm.submittedBy', 'name')
+      .sort({ updatedAt: -1 });
+    res.json(cases);
+  } catch (error) {
+    console.error('getExecutionCases error:', error.message);
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// PUT /api/cases/:id/execution-report   body: { data, submit }
+const saveExecutionReport = async (req, res) => {
+  try {
+    const { data, submit } = req.body;
+    if (!data || typeof data !== 'object') {
+      return res.status(400).json({ message: 'Report data is required' });
+    }
+
+    const singleCase = await Case.findById(req.params.id);
+    if (!singleCase) return res.status(404).json({ message: 'Case not found' });
+
+    if (!['invoiced', 'material_submitted'].includes(singleCase.status)) {
+      return res.status(400).json({
+        message: 'Report can be edited only after the invoice is uploaded and before the case is completed',
+      });
+    }
+
+    const firstSend = Boolean(submit) && singleCase.status === 'invoiced';
+    const previousSentAt = singleCase.executionReport?.submittedAt;
+
+    singleCase.executionReport = {
+      data,
+      preparedBy: req.user._id,
+      savedAt: new Date(),
+      submittedAt: firstSend ? new Date() : previousSentAt,
+    };
+    singleCase.markModified('executionReport.data');
+
+    if (firstSend) {
+      singleCase.status = 'material_submitted';
+      logActivity(singleCase, req.user, 'execution_submitted', 'Operation submitted the final execution report');
+    } else if (singleCase.status === 'material_submitted') {
+      logActivity(singleCase, req.user, 'execution_updated', 'Operation updated the execution report');
+    }
+
+    await singleCase.save();
+    if (firstSend) mailEvents.materialSubmitted({ c: singleCase });
+
+    res.json(singleCase);
+  } catch (error) {
+    console.error('saveExecutionReport error:', error.message);
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// Upload the generated agreement PDF to the existing Cloudinary account.
+const uploadAgreementPdf = (pdfBuffer, caseNumber) =>
+  new Promise((resolve, reject) => {
+    const safeCaseNumber = String(caseNumber || 'case').replace(/[^a-zA-Z0-9_-]/g, '-');
+    const publicId = `Agreement-${safeCaseNumber}-${Date.now()}`;
+    const stream = cloudinary.uploader.upload_stream(
+      {
+        folder: 'siteflow_cases/agreements',
+        resource_type: 'raw',
+        public_id: publicId,
+        format: 'pdf',
+      },
+      (error, result) => {
+        if (error) return reject(error);
+        if (!result?.secure_url) return reject(new Error('Cloudinary did not return the PDF URL'));
+        resolve(result);
+      }
+    );
+    stream.end(pdfBuffer);
+  });
+
+// Operation may create an agreement only after Accounts uploaded the invoice
+// and Operation submitted the Execution Report for this same case.
+const saveAgreement = async (req, res) => {
+  try {
+    const { data, submit } = req.body;
+    const parsedData = typeof data === 'string' ? JSON.parse(data) : data;
+
+    if (!parsedData || typeof parsedData !== 'object' || Array.isArray(parsedData)) {
+      return res.status(400).json({ message: 'Agreement data is required' });
+    }
+
+    const singleCase = await Case.findById(req.params.id);
+    if (!singleCase) return res.status(404).json({ message: 'Case not found' });
+
+    if (!singleCase.accountsInvoice?.uploadedAt || !singleCase.executionReport?.submittedAt) {
+      return res.status(400).json({
+        message: 'Agreement can be created only after Accounts uploads the invoice and Operation submits the Execution Report.',
+      });
+    }
+
+    const isSubmit = submit === true || submit === 'true';
+    const previousData = singleCase.agreement?.data || {};
+    const dataChanged = !isDeepStrictEqual(previousData, parsedData);
+    let agreementFile = singleCase.agreement?.file;
+
+    // Reuse the same stored PDF if values have not changed. Therefore the PDF
+    // downloaded by Operation is exactly the PDF submitted to Admin.
+    if (!agreementFile?.fileUrl || dataChanged) {
+      const pdfBuffer = await generateAgreementPdf(parsedData);
+      const uploaded = await uploadAgreementPdf(pdfBuffer, singleCase.caseNumber);
+      agreementFile = {
+        fileName: `Agreement-${String(singleCase.caseNumber || singleCase._id).replace(/[^a-zA-Z0-9_-]/g, '-')}.pdf`,
+        fileUrl: uploaded.secure_url,
+        uploadedAt: new Date(),
+      };
+    }
+
+    if (!singleCase.agreement) singleCase.agreement = {};
+    singleCase.agreement.data = parsedData;
+    singleCase.agreement.file = agreementFile;
+    singleCase.agreement.preparedBy = req.user._id;
+    singleCase.agreement.savedAt = new Date();
+
+    if (isSubmit) {
+      singleCase.agreement.submittedAt = new Date();
+      singleCase.agreement.approval = {
+        approvedBy: null,
+        approved: null,
+        remarks: '',
+        approvedAt: null,
+      };
+      logActivity(singleCase, req.user, 'agreement_submitted', 'Operation submitted the completed agreement PDF to Admin');
+    } else {
+      if (dataChanged && singleCase.agreement.submittedAt) {
+        singleCase.agreement.submittedAt = null;
+        singleCase.agreement.approval = { approvedBy: null, approved: null, remarks: '', approvedAt: null };
+      }
+      logActivity(singleCase, req.user, 'agreement_saved', 'Operation saved the completed agreement PDF draft');
+    }
+
+    singleCase.markModified('agreement');
+    await singleCase.save();
+
+    return res.json({
+      message: isSubmit ? 'Completed agreement PDF submitted to Admin successfully.' : 'Completed agreement PDF generated and saved as draft.',
+      case: singleCase,
+      agreement: singleCase.agreement,
+    });
+  } catch (error) {
+    console.error('saveAgreement error:', error);
+    return res.status(500).json({ message: error.message || 'Unable to generate/save agreement PDF' });
+  }
+};
+
+// Authenticated PDF endpoint: inline preview or forced download.
+const getAgreementPdf = async (req, res) => {
+  try {
+    const singleCase = await Case.findById(req.params.id);
+    if (!singleCase) return res.status(404).json({ message: 'Case not found' });
+    const fileUrl = singleCase.agreement?.file?.fileUrl;
+    if (!fileUrl) return res.status(404).json({ message: 'Agreement PDF has not been generated yet.' });
+
+    const response = await fetch(fileUrl);
+    if (!response.ok) return res.status(502).json({ message: 'Unable to retrieve the stored agreement PDF from Cloudinary.' });
+    const buffer = Buffer.from(await response.arrayBuffer());
+    const safeCaseNumber = String(singleCase.caseNumber || singleCase._id).replace(/[^a-zA-Z0-9_-]/g, '-');
+    const disposition = ['1', 'true'].includes(String(req.query.download)) ? 'attachment' : 'inline';
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `${disposition}; filename="Agreement-${safeCaseNumber}.pdf"`);
+    res.setHeader('Content-Length', buffer.length);
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.send(buffer);
+  } catch (error) {
+    console.error('getAgreementPdf error:', error);
+    return res.status(500).json({ message: error.message || 'Unable to retrieve agreement PDF' });
+  }
+};
+
+// Admin reviews the exact stored PDF submitted by Operation.
+const reviewAgreement = async (req, res) => {
+  try {
+    const approved = req.body.approved === true || req.body.approved === 'true'
+      ? true
+      : req.body.approved === false || req.body.approved === 'false'
+        ? false
+        : null;
+    if (approved === null) return res.status(400).json({ message: 'Please provide approved as true or false.' });
+
+    const singleCase = await Case.findById(req.params.id);
+    if (!singleCase) return res.status(404).json({ message: 'Case not found' });
+    if (!singleCase.agreement?.submittedAt || !singleCase.agreement?.file?.fileUrl) {
+      return res.status(400).json({ message: 'There is no submitted agreement PDF to review.' });
+    }
+
+    const remarks = String(req.body.remarks || '').trim();
+    if (!approved && !remarks) return res.status(400).json({ message: 'Please enter a reason when rejecting the agreement.' });
+
+    singleCase.agreement.approval = {
+      approvedBy: req.user._id,
+      approved,
+      remarks,
+      approvedAt: new Date(),
+    };
+    logActivity(
+      singleCase,
+      req.user,
+      approved ? 'agreement_approved' : 'agreement_rejected',
+      approved ? 'Admin approved the submitted agreement PDF' : `Admin rejected the agreement PDF: ${remarks}`
+    );
+    singleCase.markModified('agreement');
+    await singleCase.save();
+
+    return res.json({
+      message: approved ? 'Agreement approved successfully.' : 'Agreement rejected.',
+      case: singleCase,
+      agreement: singleCase.agreement,
+    });
+  } catch (error) {
+    console.error('reviewAgreement error:', error);
+    return res.status(500).json({ message: error.message || 'Unable to review agreement' });
+  }
 };
 
 module.exports = {
@@ -712,4 +957,9 @@ module.exports = {
   getMaterialPendingCases,
   submitMaterialReport,
   getMaterialReports,
+  getExecutionCases,
+  saveExecutionReport,
+  saveAgreement,
+  getAgreementPdf,
+  reviewAgreement,
 };

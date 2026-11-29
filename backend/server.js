@@ -23,6 +23,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/cases', caseRoutes);
 app.use('/api/form-templates', formTemplateRoutes);
 app.use('/api/leads', leadRoutes);
+app.use('/api/cases', require('./routes/caseRoutes'));
 
 app.get('/api/test-email', verifyToken, checkRole('admin'), async (req, res) => {
   const to = req.query.to || req.user.email;

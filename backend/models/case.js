@@ -42,7 +42,8 @@ const caseSchema = new mongoose.Schema(
         'invoiced',
         'completed',
         'rejected',
-        'material_submitted'
+        'material_submitted',
+        'material_report_done'
       ],
       default: 'sto_pending',
     },
@@ -114,6 +115,25 @@ const caseSchema = new mongoose.Schema(
       preparedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
       submittedAt: Date,
    },
+    executionReport: {
+      data: { type: mongoose.Schema.Types.Mixed, default: {} },
+      preparedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+      savedAt: Date,
+      submittedAt: Date,
+},
+    agreement: {
+      data: { type: mongoose.Schema.Types.Mixed, default: {} },
+      file: fileSchema,
+      preparedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+      savedAt: Date,
+      submittedAt: Date,
+      approval: {
+        approvedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+        approved: { type: Boolean, default: null },
+        remarks: { type: String, default: '' },
+        approvedAt: Date,
+      },
+    },
   },
   { timestamps: true }
 );

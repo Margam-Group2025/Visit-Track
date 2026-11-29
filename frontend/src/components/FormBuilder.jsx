@@ -14,7 +14,7 @@ const departments = [
   { key: 'sto', label: 'STO Form' },
   { key: 'technical', label: 'Technical Form' },
   { key: 'operation', label: 'Operation Form' },
-  { key: 'material', label: 'Final Material Report' },
+  { key: 'material', label: 'Material Report (Procurement)' },
 ];
 
 const FormBuilder = () => {

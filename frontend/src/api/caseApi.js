@@ -127,3 +127,32 @@ export const getCaseReportPDF = async (id, reportType) => {
   return data;
 };
 
+export const getExecutionCases = async () => {
+  const { data } = await api.get('/cases/execution-cases');
+  return data;
+};
+
+export const saveExecutionReport = async (id, report, submit = false) => {
+  const { data } = await api.put(`/cases/${id}/execution-report`, { data: report, submit });
+  return data;
+};
+
+
+// BRICKNBATH agreement PDF workflow
+export const saveAgreement = async (id, payload) => {
+  const { data } = await api.put(`/cases/${id}/agreement`, payload);
+  return data;
+};
+
+export const getAgreementPdf = async (id, download = false) => {
+  const { data } = await api.get(`/cases/${id}/agreement/pdf`, {
+    params: { download: download ? '1' : '0' },
+    responseType: 'blob',
+  });
+  return data;
+};
+
+export const reviewAgreement = async (id, payload) => {
+  const { data } = await api.put(`/cases/${id}/agreement/review`, payload);
+  return data;
+};

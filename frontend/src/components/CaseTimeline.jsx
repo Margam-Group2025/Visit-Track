@@ -9,7 +9,8 @@ const stages = [
   { key: 'crmAssignment', label: 'CRM Assigned' },
   { key: 'crmCompletion', label: 'CRM Completed & Amount Submitted' },
   { key: 'accountsInvoice', label: 'Invoice Uploaded' },
-  { key: 'materialReport', label: 'Final Material Report' },
+  { key: 'executionReport', label: 'Final Execution Report' },
+  { key: 'materialReport', label: 'Material Report (Procurement)' },
 ];
 
 

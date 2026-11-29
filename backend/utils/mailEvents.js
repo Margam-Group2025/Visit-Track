@@ -75,7 +75,7 @@ const mailEvents = {
     notifyRole('operation', `Prepare the material report — ${c.caseNumber}`, {
       c,
       done: 'Accounts has uploaded the invoice.',
-      next: 'Open the Material Report tab, fill in the final material report, and submit it.',
+      next: 'Open the Execution Report tab, fill in the final execution report, and send it.',
     });
     notifyRole('admin', `[Update] Invoice uploaded — ${c.caseNumber}`, {
       c,
@@ -84,20 +84,32 @@ const mailEvents = {
   },
 
   materialSubmitted: ({ c }) => {
-    notifyRole('procurement', `Material report received — ${c.caseNumber}`, {
+    notifyRole('procurement', `Execution report received — ${c.caseNumber}`, {
       c,
-      done: 'Operation has submitted the final material report.',
-      next: 'Open the report and start arranging the materials.',
+      done: 'Operation has shared the final execution report for this lead.',
+      next: 'Open the Material Report tab, review the execution report, and submit the material report.',
     });
-    notifyRole('site_supervisor', `Work details received — ${c.caseNumber}`, {
+    notifyRole('site_supervisor', `Execution report received — ${c.caseNumber}`, {
       c,
-      done: 'Operation has submitted the final material report listing the work for this lead.',
+      done: 'Operation has shared the final execution report listing the work for this lead.',
       next: 'Open the report and prepare for the work on site.',
     });
+    notifyRole('admin', `[Update] Execution report shared — ${c.caseNumber}`, {
+      c,
+      done: 'Operation shared the final execution report. The case is now with Procurement for the material report.',
+    });
+  },
+    // Procurement  material report submit 
+   materialReportDone: ({ c }) => {
     notifyRole('admin', `[Update] Material report submitted — ${c.caseNumber}`, {
       c,
-      done: 'Operation submitted the final material report. Procurement and Site Supervisor have been notified.',
+      done: 'Procurement has submitted the material report.',
       next: 'Mark the case as Completed once the work is finished.',
+    });
+    notifyRole('site_supervisor', `Material report ready — ${c.caseNumber}`, {
+      c,
+      done: 'Procurement has submitted the material report for this lead.',
+      next: 'Open the report to see the materials being arranged.',
     });
   },
 

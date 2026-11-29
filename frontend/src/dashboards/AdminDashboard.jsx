@@ -31,7 +31,7 @@ import FormBuilder from '../components/FormBuilder';
 import CaseDataDisplay from '../components/CaseDataDisplay';
 import { createUser, getAllUsers, toggleUserActive, updateUser } from '../api/userApi';
 import { getTemplate } from '../api/formTemplateApi';
-import { markCaseViewed } from '../api/caseApi';
+import { markCaseViewed, reviewAgreement } from '../api/caseApi';
 import {
   getAdminPendingCases,
   getAllCasesForAdmin,
@@ -61,6 +61,8 @@ const AdminDashboard = () => {
   const [notes, setNotes] = useState('');
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
+  const [agreementRemarks, setAgreementRemarks] = useState('');
+  const [agreementReviewLoading, setAgreementReviewLoading] = useState(false);
 
   // ---- Users state ----
   const [users, setUsers] = useState([]);
@@ -136,6 +138,32 @@ const AdminDashboard = () => {
       setMessage(err.response?.data?.message || 'Something went wrong');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleAgreementReview = async (approved) => {
+    if (!selectedCase?._id) return;
+    if (!approved && !agreementRemarks.trim()) {
+      setMessage('Please enter a rejection reason before rejecting the agreement.');
+      return;
+    }
+
+    setAgreementReviewLoading(true);
+    setMessage('');
+    try {
+      const result = await reviewAgreement(selectedCase._id, {
+        approved,
+        remarks: agreementRemarks.trim(),
+      });
+      const updatedCase = result?.case || result;
+      setSelectedCase((current) => ({ ...current, ...updatedCase }));
+      setMessage(result?.message || (approved ? 'Agreement approved.' : 'Agreement rejected.'));
+      setAgreementRemarks('');
+      await fetchCaseData();
+    } catch (err) {
+      setMessage(err.response?.data?.message || 'Unable to review agreement.');
+    } finally {
+      setAgreementReviewLoading(false);
     }
   };
 
@@ -671,6 +699,79 @@ const AdminDashboard = () => {
                   </div>
                 )}
 
+                {selectedCase.agreement?.file?.fileUrl && (
+                  <section className="rounded-xl p-4 space-y-3" style={{ background: 'var(--code-bg)', border: '1px solid var(--border)' }}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-sm font-semibold text-[var(--text-h)] flex items-center gap-2">
+                          <FileText size={16} style={{ color: 'var(--accent)' }} /> BRICKNBATH Agreement
+                        </h4>
+                        <p className="text-xs text-[var(--text-muted)] mt-1">
+                          {selectedCase.agreement.submittedAt
+                            ? `Submitted ${formatDateTime(selectedCase.agreement.submittedAt)}`
+                            : 'Draft only — not yet submitted for approval'}
+                        </p>
+                      </div>
+                      <a
+                        href={selectedCase.agreement.file.fileUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold border"
+                        style={{ background: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--accent)' }}
+                      >
+                        <Link2 size={14} /> View Agreement PDF
+                      </a>
+                    </div>
+
+                    {selectedCase.agreement.approval?.approved === true && (
+                      <div className="text-sm rounded-lg p-3" style={{ background: '#dcfce7', color: '#166534' }}>
+                        Approved by Admin{selectedCase.agreement.approval?.approvedBy?.name ? ` (${selectedCase.agreement.approval.approvedBy.name})` : ''}.
+                        {selectedCase.agreement.approval?.remarks ? ` Remarks: ${selectedCase.agreement.approval.remarks}` : ''}
+                      </div>
+                    )}
+                    {selectedCase.agreement.approval?.approved === false && (
+                      <div className="text-sm rounded-lg p-3" style={{ background: '#fee2e2', color: '#991b1b' }}>
+                        Rejected. {selectedCase.agreement.approval?.remarks || ''}
+                      </div>
+                    )}
+
+                    {selectedCase.agreement.submittedAt && selectedCase.agreement.approval?.approved == null && (
+                      <div className="space-y-3 border-t pt-3" style={{ borderColor: 'var(--border)' }}>
+                        <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: '#b45309' }}>Pending Admin Approval</p>
+                        <textarea
+                          rows={2}
+                          value={agreementRemarks}
+                          onChange={(e) => setAgreementRemarks(e.target.value)}
+                          placeholder="Optional approval note / required rejection reason"
+                          className="w-full px-3 py-2.5 rounded-lg text-sm outline-none"
+                          style={inputStyle}
+                        />
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleAgreementReview(true)}
+                            disabled={agreementReviewLoading}
+                            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold text-white disabled:opacity-50"
+                            style={{ background: '#15803d' }}
+                          >
+                            {agreementReviewLoading ? <Loader2 size={15} className="animate-spin" /> : <CheckCircle2 size={15} />}
+                            Approve Agreement
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleAgreementReview(false)}
+                            disabled={agreementReviewLoading || !agreementRemarks.trim()}
+                            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold text-white disabled:opacity-50"
+                            style={{ background: '#b91c1c' }}
+                          >
+                            <X size={15} /> Reject / Send Back
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </section>
+                )}
+
                 <div className="mb-6 pt-4" style={{ borderTop: '1px solid var(--border)' }}>
                   <p className="text-xs font-semibold uppercase tracking-wide mb-4" style={{ color: 'var(--accent)' }}>Case Timeline</p>
                   <CaseTimeline caseData={selectedCase} />
@@ -737,7 +838,7 @@ const AdminDashboard = () => {
                   </form>
                 )}
 
-                {['crm_assigned', 'accounts_pending', 'invoiced', 'material_submitted'].includes(selectedCase.status) && (
+                {['crm_assigned', 'accounts_pending', 'invoiced'].includes(selectedCase.status) && (
                   <div
                     className="space-y-4"
                     style={{ borderTop: '1px solid var(--border)', paddingTop: '1.5rem' }}
@@ -751,7 +852,7 @@ const AdminDashboard = () => {
                       </div>
                     )}
 
-                    {selectedCase.status === 'material_submitted' ? (
+                    {selectedCase.status === 'invoiced' ? (
                       <motion.button
                         whileTap={{ scale: 0.98 }}
                         onClick={handleMarkCompleted}
@@ -764,11 +865,9 @@ const AdminDashboard = () => {
                       </motion.button>
                     ) : (
                       <p className="text-xs text-[var(--text-muted)]">
-                        {{
-                          crm_assigned: 'Waiting for CRM to complete the work.',
-                          accounts_pending: 'Waiting for Accounts to upload the invoice.',
-                          invoiced: 'Waiting for Operation to submit the final material report.',
-                        }[selectedCase.status]}
+                        {selectedCase.status === 'crm_assigned'
+                          ? 'Waiting for CRM to complete the work.'
+                          : 'Waiting for Accounts to upload the invoice.'}
                       </p>
                     )}
                   </div>
