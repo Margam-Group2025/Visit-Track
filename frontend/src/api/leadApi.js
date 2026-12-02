@@ -37,3 +37,33 @@ export const updateLeadBySto = async (id, payload) => {
   const { data } = await api.put(`/leads/${id}/sto-update`, payload);
   return data;
 };
+
+export const previewLeadsExcel = async (file) => {
+  const formData = new FormData();
+  formData.append('file', file);
+
+  const { data } = await api.post(
+    '/leads/bulk-import/preview',
+    formData,
+    {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }
+  );
+
+  return data;
+};
+
+export const importLeadsExcel = async (file) => {
+  const formData = new FormData();
+  formData.append('file', file);
+
+  const { data } = await api.post(
+    '/leads/bulk-import',
+    formData,
+    {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }
+  );
+
+  return data;
+};

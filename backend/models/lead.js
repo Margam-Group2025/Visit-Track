@@ -8,27 +8,46 @@ const leadSchema = new mongoose.Schema({
   email: { type: String },
   location: { type: String, required: true },
   notes: { type: String },
-  viewedAt: { type: Date, default: null },    
+  viewedAt: { type: Date, default: null },
   visitedAt: { type: Date, default: null },
-  createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-  assignedTo: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+
+  createdBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    required: true,
+  },
+
+  assignedTo: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null,
+  },
+
   assignmentHistory: [{
     sto: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     assignedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     at: { type: Date, default: Date.now },
   }],
+
   editHistory: [{
-  by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
-  role: String,
-  changes: String,
-  at: { type: Date, default: Date.now },
-}],
+    by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    role: String,
+    changes: String,
+    at: { type: Date, default: Date.now },
+  }],
+
   status: {
     type: String,
     enum: ['unassigned', 'assigned', 'visited'],
     default: 'unassigned',
   },
-  caseId: { type: mongoose.Schema.Types.ObjectId, ref: 'Case', default: null },
+
+  caseId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Case',
+    default: null,
+  },
+
   assignedAt: Date,
 }, { timestamps: true });
 
@@ -38,7 +57,7 @@ leadSchema.pre('save', async function () {
     const counter = await Counter.findOneAndUpdate(
       { id: 'lead_id' },
       { $inc: { seq: 1 } },
-      { returnDocument: 'after', upsert: true } // 'new: true' ko deprecated warning fix ke liye update kiya
+      { returnDocument: 'after', upsert: true }
     );
 
     const sequenceNumber = String(counter.seq).padStart(3, '0');
