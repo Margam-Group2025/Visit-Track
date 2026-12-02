@@ -5,7 +5,15 @@ const logActivity = require('../utils/logActivity');
 const mailEvents = require('../utils/mailEvents');
 const cloudinary = require('../config/cloudinary');
 const { generateAgreementPdf } = require('../utils/agreementPdf');
-const { isDeepStrictEqual } = require('util');
+const fs = require('fs');
+const path = require('path');
+
+const AGREEMENT_PDF_PATH = path.join(
+  __dirname,
+  '..',
+  'templates',
+  'Bricknbath_Agreement.pdf'
+);
 
 const createCase = async (req, res) => {
   try {
@@ -787,8 +795,9 @@ const uploadAgreementPdf = (pdfBuffer, caseNumber) =>
     stream.end(pdfBuffer);
   });
 
-// Operation may create an agreement only after Accounts uploaded the invoice
-// and Operation submitted the Execution Report for this same case.
+
+// Save Agreement draft or submit it to Admin.
+// The original PDF is served directly from backend/templates.
 const saveAgreement = async (req, res) => {
   try {
     const { data, submit } = req.body;
@@ -807,26 +816,27 @@ const saveAgreement = async (req, res) => {
       });
     }
 
+    await fs.promises.access(AGREEMENT_PDF_PATH);
+
     const isSubmit = submit === true || submit === 'true';
     const previousData = singleCase.agreement?.data || {};
-    const dataChanged = !isDeepStrictEqual(previousData, parsedData);
-    let agreementFile = singleCase.agreement?.file;
+    const dataChanged = JSON.stringify(previousData) !== JSON.stringify(parsedData);
 
-    // Reuse the same stored PDF if values have not changed. Therefore the PDF
-    // downloaded by Operation is exactly the PDF submitted to Admin.
-    if (!agreementFile?.fileUrl || dataChanged) {
-      const pdfBuffer = await generateAgreementPdf(parsedData);
-      const uploaded = await uploadAgreementPdf(pdfBuffer, singleCase.caseNumber);
-      agreementFile = {
-        fileName: `Agreement-${String(singleCase.caseNumber || singleCase._id).replace(/[^a-zA-Z0-9_-]/g, '-')}.pdf`,
-        fileUrl: uploaded.secure_url,
-        uploadedAt: new Date(),
-      };
+    // Generate from the original master PDF on every save so old blank PDFs are replaced.
+    const pdfBuffer = await generateAgreementPdf(parsedData);
+    if (!Buffer.isBuffer(pdfBuffer) || pdfBuffer.length < 1000) {
+      throw new Error('Generated agreement PDF is empty or invalid.');
     }
+
+    const uploaded = await uploadAgreementPdf(pdfBuffer, singleCase.caseNumber);
 
     if (!singleCase.agreement) singleCase.agreement = {};
     singleCase.agreement.data = parsedData;
-    singleCase.agreement.file = agreementFile;
+    singleCase.agreement.file = {
+      fileName: `Agreement-${String(singleCase.caseNumber || singleCase._id).replace(/[^a-zA-Z0-9_-]/g, '-')}.pdf`,
+      fileUrl: uploaded.secure_url,
+      uploadedAt: new Date(),
+    };
     singleCase.agreement.preparedBy = req.user._id;
     singleCase.agreement.savedAt = new Date();
 
@@ -842,7 +852,12 @@ const saveAgreement = async (req, res) => {
     } else {
       if (dataChanged && singleCase.agreement.submittedAt) {
         singleCase.agreement.submittedAt = null;
-        singleCase.agreement.approval = { approvedBy: null, approved: null, remarks: '', approvedAt: null };
+        singleCase.agreement.approval = {
+          approvedBy: null,
+          approved: null,
+          remarks: '',
+          approvedAt: null,
+        };
       }
       logActivity(singleCase, req.user, 'agreement_saved', 'Operation saved the completed agreement PDF draft');
     }
@@ -851,40 +866,49 @@ const saveAgreement = async (req, res) => {
     await singleCase.save();
 
     return res.json({
-      message: isSubmit ? 'Completed agreement PDF submitted to Admin successfully.' : 'Completed agreement PDF generated and saved as draft.',
+      message: isSubmit
+        ? 'Completed agreement PDF submitted to Admin successfully.'
+        : 'Agreement draft saved successfully.',
       case: singleCase,
       agreement: singleCase.agreement,
     });
   } catch (error) {
     console.error('saveAgreement error:', error);
-    return res.status(500).json({ message: error.message || 'Unable to generate/save agreement PDF' });
+    return res.status(500).json({ message: error.message || 'Unable to generate or save agreement PDF' });
   }
 };
 
-// Authenticated PDF endpoint: inline preview or forced download.
+// Preview/download the exact generated PDF stored for this case.
 const getAgreementPdf = async (req, res) => {
   try {
     const singleCase = await Case.findById(req.params.id);
     if (!singleCase) return res.status(404).json({ message: 'Case not found' });
+
     const fileUrl = singleCase.agreement?.file?.fileUrl;
-    if (!fileUrl) return res.status(404).json({ message: 'Agreement PDF has not been generated yet.' });
+    if (!fileUrl || fileUrl === 'original-template') {
+      return res.status(404).json({ message: 'Please save the agreement to generate its completed PDF first.' });
+    }
 
-    const response = await fetch(fileUrl);
-    if (!response.ok) return res.status(502).json({ message: 'Unable to retrieve the stored agreement PDF from Cloudinary.' });
-    const buffer = Buffer.from(await response.arrayBuffer());
-    const safeCaseNumber = String(singleCase.caseNumber || singleCase._id).replace(/[^a-zA-Z0-9_-]/g, '-');
+    const pdfResponse = await fetch(fileUrl);
+    if (!pdfResponse.ok) {
+      throw new Error(`Unable to retrieve stored agreement PDF (HTTP ${pdfResponse.status}).`);
+    }
+    const pdfBuffer = Buffer.from(await pdfResponse.arrayBuffer());
+    if (!pdfBuffer.length) throw new Error('Stored agreement PDF is empty.');
+
     const disposition = ['1', 'true'].includes(String(req.query.download)) ? 'attachment' : 'inline';
-
+    const filename = singleCase.agreement.file.fileName || 'Bricknbath_Agreement.pdf';
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `${disposition}; filename="Agreement-${safeCaseNumber}.pdf"`);
-    res.setHeader('Content-Length', buffer.length);
+    res.setHeader('Content-Disposition', `${disposition}; filename="${filename.replace(/["\r\n]/g, '')}"`);
+    res.setHeader('Content-Length', pdfBuffer.length);
     res.setHeader('Cache-Control', 'private, no-store');
-    return res.send(buffer);
+    return res.send(pdfBuffer);
   } catch (error) {
     console.error('getAgreementPdf error:', error);
     return res.status(500).json({ message: error.message || 'Unable to retrieve agreement PDF' });
   }
 };
+
 
 // Admin reviews the exact stored PDF submitted by Operation.
 const reviewAgreement = async (req, res) => {

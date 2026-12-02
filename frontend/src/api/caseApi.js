@@ -138,21 +138,51 @@ export const saveExecutionReport = async (id, report, submit = false) => {
 };
 
 
-// BRICKNBATH agreement PDF workflow
-export const saveAgreement = async (id, payload) => {
-  const { data } = await api.put(`/cases/${id}/agreement`, payload);
-  return data;
-};
+// // BRICKNBATH agreement PDF workflow
+// export const saveAgreement = async (id, payload) => {
+//   const { data } = await api.put(`/cases/${id}/agreement`, payload);
+//   return data;
+// };
 
-export const getAgreementPdf = async (id, download = false) => {
-  const { data } = await api.get(`/cases/${id}/agreement/pdf`, {
-    params: { download: download ? '1' : '0' },
-    responseType: 'blob',
+// export const getAgreementPdf = async (id, download = false) => {
+//   const { data } = await api.get(`/cases/${id}/agreement/pdf`, {
+//     params: { download: download ? '1' : '0' },
+//     responseType: 'blob',
+//   });
+//   return data;
+// };
+
+// export const reviewAgreement = async (id, payload) => {
+//   const { data } = await api.put(`/cases/${id}/agreement/review`, payload);
+//   return data;
+// };
+
+// Save Agreement draft or submit to Admin.
+export const saveAgreement = async (id, agreementData, submit = false) => {
+  const { data } = await api.put(`/cases/${id}/agreement`, {
+    data: agreementData,
+    submit,
   });
+
   return data;
 };
 
-export const reviewAgreement = async (id, payload) => {
-  const { data } = await api.put(`/cases/${id}/agreement/review`, payload);
+// Preview or download original Agreement PDF.
+export const getAgreementPdf = async (id, download = false) => {
+  const { data } = await api.get(
+    `/cases/${id}/agreement/pdf`,
+    {
+      params: download ? { download: 1 } : {},
+      responseType: 'blob',
+    }
+  );
+
   return data;
 };
+export const reviewAgreement = async (id, reviewData) => {
+  const { data } = await api.put(`/cases/${id}/agreement/review`, {
+    data: reviewData,
+  }); 
+
+  return data;
+}
